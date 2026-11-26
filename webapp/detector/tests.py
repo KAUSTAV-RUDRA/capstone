@@ -13,6 +13,9 @@ from .models import Decision, Submission
 from .views import _parse_batch_csv
 
 
+LONG = " ".join(["word"] * 45)      # clears the 40-word minimum
+
+
 def _fake_result(verdict: str = "ABSTAIN") -> dict:
     return {
         "verdict": verdict, "confidence": 0.7, "language": "en", "driving_head": "stylometric",
@@ -36,7 +39,7 @@ class AnalyseFlowTests(TestCase):
     def test_analyse_post_creates_submission_and_decision_and_redirects(self, mock_analyse) -> None:
         mock_analyse.return_value = _fake_result("MACHINE")
         resp = self.client.post(reverse("detector:analyse"),
-                                {"text": "hello world, this is a test submission.", "language": "auto"})
+                                {"text": LONG, "language": "auto"})
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(Submission.objects.count(), 1)
         decision = Decision.objects.get()
@@ -51,7 +54,7 @@ class AnalyseFlowTests(TestCase):
     @patch("webapp.detector.services.analyse_text")
     def test_result_page_shows_decision(self, mock_analyse) -> None:
         mock_analyse.return_value = _fake_result("HUMAN")
-        resp = self.client.post(reverse("detector:analyse"), {"text": "some text here", "language": "auto"})
+        resp = self.client.post(reverse("detector:analyse"), {"text": LONG, "language": "auto"})
         submission = Submission.objects.get()
         resp = self.client.get(reverse("detector:result", args=[submission.id]))
         self.assertEqual(resp.status_code, 200)
@@ -63,7 +66,7 @@ class AnalyseFlowTests(TestCase):
         result = _fake_result("ABSTAIN")
         result["explanation"] = {**result["explanation"], "reason": "too short to confirm as human"}
         mock_analyse.return_value = result
-        self.client.post(reverse("detector:analyse"), {"text": "some text here", "language": "auto"})
+        self.client.post(reverse("detector:analyse"), {"text": LONG, "language": "auto"})
         resp = self.client.get(reverse("detector:result", args=[Submission.objects.get().id]))
         self.assertContains(resp, "Not enough evidence to decide - refer to a human reviewer")
         self.assertContains(resp, "too short to confirm as human")
@@ -72,7 +75,7 @@ class AnalyseFlowTests(TestCase):
     @patch("webapp.detector.services.analyse_text")
     def test_abstain_without_reason_shows_no_reason_line(self, mock_analyse) -> None:
         mock_analyse.return_value = _fake_result("ABSTAIN")
-        self.client.post(reverse("detector:analyse"), {"text": "some text here", "language": "auto"})
+        self.client.post(reverse("detector:analyse"), {"text": LONG, "language": "auto"})
         resp = self.client.get(reverse("detector:result", args=[Submission.objects.get().id]))
         self.assertContains(resp, "Not enough evidence to decide")
         self.assertNotContains(resp, "Reason:")
@@ -83,7 +86,7 @@ class DashboardAggregationTests(TestCase):
     def test_dashboard_counts_reflect_real_decisions(self, mock_analyse) -> None:
         mock_analyse.side_effect = [_fake_result("MACHINE"), _fake_result("HUMAN"), _fake_result("MACHINE")]
         for _ in range(3):
-            self.client.post(reverse("detector:analyse"), {"text": "text " * 5, "language": "auto"})
+            self.client.post(reverse("detector:analyse"), {"text": LONG, "language": "auto"})
         resp = self.client.get(reverse("detector:dashboard"))
         self.assertEqual(resp.status_code, 200)
         counts = {row["verdict"]: row["n"] for row in resp.context["verdict_counts"]}

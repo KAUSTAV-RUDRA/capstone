@@ -42,6 +42,8 @@ def analyse(request):
             )
 
             result = services.analyse_text(text, language)
+            result["explanation"]["process"] = services.summarise_process(
+                form.cleaned_data.get("process_json"), text, uploaded=bool(upload))
             Decision.objects.create(
                 submission=submission,
                 verdict=result["verdict"],
@@ -63,12 +65,22 @@ def result(request, submission_id):
     submission = get_object_or_404(Submission, pk=submission_id)
     decision = getattr(submission, "decision", None)
     top_features = []
+    process = review = None
     if decision and isinstance(decision.explanation, dict):
         top_features = decision.explanation.get("top_features", [])
+        process = decision.explanation.get("process")
+        if process is not None:
+            review = services.review_summary(decision.verdict, process)
+    if process:
+        process = {**process, "typed_pct": round(100 * process.get("typed_share", 0)),
+                   "paste_pct": round(100 * process.get("paste_share", 0)),
+                   "revisions": process.get("deletions", 0),
+                   "minutes": round(process.get("active_minutes", 0), 1)}
     return render(
         request,
         "detector/result.html",
-        {"submission": submission, "decision": decision, "top_features": top_features},
+        {"submission": submission, "decision": decision, "top_features": top_features,
+         "process": process, "review": review},
     )
 
 

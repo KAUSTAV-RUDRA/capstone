@@ -4,6 +4,12 @@
 <h1 class="h3 mb-3">Analysis result</h1>
 
 {% if decision %}
+{% if review %}
+<div class="alert alert-{% if review.level == 'review' %}danger{% elif review.level == 'caution' %}warning{% else %}info{% endif %} review-summary" role="status">
+  <strong>Review summary:</strong> {{ review.text }}
+</div>
+{% endif %}
+<h2 class="h6 text-uppercase text-muted">Text evidence</h2>
 <div class="row g-4">
   <div class="col-lg-5">
     <div class="card verdict-card verdict-{{ decision.verdict|lower }}">
@@ -63,6 +69,24 @@
     </div></div>
   </div>
 </div>
+
+{% if process %}
+<div class="card mt-4 entry-evidence"><div class="card-body">
+  <h2 class="h6 text-uppercase text-muted">Entry evidence</h2>
+  {% if process.mode == "uploaded" %}
+  <p class="mb-1">File upload: no typing or pasting was observed.</p>
+  {% elif process.mode == "unknown" %}
+  <p class="mb-1">No entry information was captured for this submission.</p>
+  {% elif process.mode == "pasted" and process.paste_events <= 1 %}
+  <p class="mb-1">Pasted in {{ process.paste_events }} action ({{ process.largest_paste }} characters)</p>
+  {% else %}
+  <p class="mb-1">Typed here: {{ process.typed_pct }}% &middot; Pasted: {{ process.paste_pct }}%
+    &middot; {{ process.revisions }} corrections &middot; {{ process.pauses_2s }} pauses
+    &middot; {{ process.minutes }} min</p>
+  {% endif %}
+  <p class="small text-muted mb-0">How the text was entered, captured in this browser. Pasting is not evidence of AI use, and typing is not proof of authorship.</p>
+</div></div>
+{% endif %}
 {% else %}
 <div class="alert alert-secondary">No decision recorded for this submission.</div>
 {% endif %}

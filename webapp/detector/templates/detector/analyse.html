@@ -12,7 +12,9 @@
       <div class="mb-3">
         <label class="form-label" for="{{ form.text.id_for_label }}">{{ form.text.label }}</label>
         {{ form.text }}
+        <div id="wordcount" class="small mt-1" aria-live="polite"></div>
         {{ form.text.errors }}
+        {{ form.process_json }}
       </div>
       <div class="mb-3">
         <label class="form-label" for="{{ form.file.id_for_label }}">{{ form.file.label }}</label>
@@ -38,4 +40,64 @@
     </div></div>
   </div>
 </div>
+<script>
+/* Entry evidence: counters only. No keystroke content, per-key timings or clipboard text is kept. */
+(function () {
+  var ta = document.getElementById("{{ form.text.id_for_label }}");
+  var hidden = document.getElementById("{{ form.process_json.id_for_label }}");
+  var wc = document.getElementById("wordcount");
+  if (!ta || !hidden) return;
+  var s = {typed_chars: 0, pasted_chars: 0, deletions: 0, paste_events: 0, largest_paste: 0,
+           keystrokes: 0, pauses_2s: 0, active_ms: 0, session_seconds: 0, final_chars: 0};
+  var lastKey = null, first = null, last = null;
+  function stamp() { var n = Date.now(); if (first === null) first = n; last = n; }
+  ta.addEventListener("beforeinput", function (e) {
+    var t = e.inputType || "";
+    if (t === "insertText" || t === "insertLineBreak" || t === "insertCompositionText") {
+      s.typed_chars += (e.data ? e.data.length : 1);
+    } else if (t === "insertFromPaste" || t === "insertFromDrop") {
+      var n = 0;
+      if (e.dataTransfer) { n = e.dataTransfer.getData("text").length; }
+      else if (e.data) { n = e.data.length; }
+      s.pasted_chars += n;
+    } else if (t.indexOf("delete") === 0) {
+      s.deletions += 1;
+    }
+    stamp();
+  });
+  ta.addEventListener("paste", function (e) {
+    s.paste_events += 1;
+    var d = e.clipboardData ? e.clipboardData.getData("text") : "";
+    if (d.length > s.largest_paste) s.largest_paste = d.length;
+    if (!("onbeforeinput" in ta)) s.pasted_chars += d.length;  /* browsers without beforeinput */
+    stamp();
+  });
+  ta.addEventListener("keydown", function (e) {
+    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+      var n = Date.now();
+      s.keystrokes += 1;
+      if (lastKey !== null) {
+        var gap = n - lastKey;
+        if (gap > 2000) s.pauses_2s += 1; else s.active_ms += gap;
+      }
+      lastKey = n;
+    }
+  });
+  function words(v) { v = v.trim(); return v ? v.split(/\s+/).length : 0; }
+  function counter() {
+    var n = words(ta.value), msg, cls;
+    if (n < 40) { msg = "Too short to analyse (" + n + " words)"; cls = "text-danger"; }
+    else if (n < 150) { msg = n + " words. Short: result may be 'not sure'"; cls = "text-warning"; }
+    else { msg = n + " words"; cls = "text-success"; }
+    wc.textContent = msg; wc.className = "small mt-1 " + cls;
+  }
+  ta.addEventListener("input", counter);
+  counter();
+  ta.form.addEventListener("submit", function () {
+    s.final_chars = ta.value.length;
+    s.session_seconds = first === null ? 0 : Math.round((last - first) / 1000);
+    hidden.value = JSON.stringify(s);
+  });
+})();
+</script>
 {% endblock %}

@@ -4,6 +4,22 @@ from __future__ import annotations
 from django import forms
 
 from .models import LANGUAGE_CHOICES
+from .services import MIN_WORDS
+
+MIN_WORDS_MESSAGE = ("Please enter at least 40 words. Any detector is unreliable on very short text "
+                     "(150+ recommended).")
+
+
+def read_upload_text(upload) -> str | None:
+    """Decoded text of an uploaded .txt file (rewound afterwards); None if not decodable inline."""
+    if not upload.name.lower().endswith(".txt"):
+        return None
+    try:
+        data = upload.read()
+        upload.seek(0)
+        return data.decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        return None
 
 
 class AnalyseForm(forms.Form):
@@ -28,10 +44,21 @@ class AnalyseForm(forms.Form):
         label="Language",
     )
 
+    process_json = forms.CharField(required=False, widget=forms.HiddenInput)
+
     def clean(self) -> dict:
         cleaned = super().clean()
-        if not cleaned.get("text") and not cleaned.get("file"):
+        upload = cleaned.get("file")
+        if not cleaned.get("text") and not upload:
             raise forms.ValidationError("Provide some text or upload a file.")
+        # Same minimum for typed/pasted text and for uploaded .txt files. Only .txt is decoded
+        # inline (see views.analyse); other formats are checked once extracted there.
+        if upload:
+            text = read_upload_text(upload)
+        else:
+            text = cleaned.get("text") or ""
+        if text is not None and len(text.split()) < MIN_WORDS:
+            raise forms.ValidationError(MIN_WORDS_MESSAGE)
         return cleaned
 
 

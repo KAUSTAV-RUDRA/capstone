@@ -195,6 +195,95 @@ def _resolve_language(text: str, language: str | None) -> str:
     return _get_language_identifier().identify(text)["bucket"]
 
 
+# --- Live review mode: entry ("writing-process") evidence ---------------------------------
+# Pure helpers, no model access. Entry evidence is shown NEXT TO the calibrated text verdict,
+# never folded into it, and can never on its own produce MACHINE.
+
+MIN_WORDS = 40
+PASTE_MODE_SHARE = 0.8
+_PROCESS_COUNTERS = ("typed_chars", "pasted_chars", "deletions", "paste_events", "largest_paste",
+                     "keystrokes", "pauses_2s", "active_ms", "session_seconds", "final_chars")
+
+
+def _num(value: Any) -> float:
+    """A finite non-negative number, else 0 (counters arrive from the browser: untrusted)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    value = float(value)
+    return value if value == value and value not in (float("inf"),) and value > 0 else 0.0
+
+
+def summarise_process(process_json: str | None, text: str, uploaded: bool) -> dict[str, Any]:
+    """Reduce the browser's entry counters to the dict stored in ``explanation["process"]``."""
+    base = {"mode": "unknown", "typed_share": 0.0, "paste_share": 0.0, "paste_events": 0,
+            "largest_paste": 0, "revisions_per_100_chars": 0.0, "pauses_2s": 0,
+            "active_minutes": 0.0, "chars_per_minute": None}
+    if uploaded:
+        return {**base, "mode": "uploaded"}
+    try:
+        raw = json.loads(process_json) if process_json else None
+    except (TypeError, ValueError):
+        raw = None
+    if not isinstance(raw, dict):
+        return base
+    c = {k: _num(raw.get(k)) for k in _PROCESS_COUNTERS}
+    if "final_chars" not in raw:
+        c["final_chars"] = float(len(text or ""))
+    if c["typed_chars"] == 0 and c["pasted_chars"] == 0 and c["keystrokes"] == 0:
+        return base
+    denom = max(c["final_chars"], 1.0)
+    typed_share = min(max(c["typed_chars"] / denom, 0.0), 1.0)
+    paste_share = min(max(c["pasted_chars"] / denom, 0.0), 1.0)
+    if paste_share >= PASTE_MODE_SHARE:
+        mode = "pasted"
+    elif typed_share >= PASTE_MODE_SHARE:
+        mode = "typed_live"
+    else:
+        mode = "mixed"
+    active_minutes = c["active_ms"] / 60000.0
+    return {
+        "mode": mode, "typed_share": typed_share, "paste_share": paste_share,
+        "paste_events": int(c["paste_events"]), "largest_paste": int(c["largest_paste"]),
+        "deletions": int(c["deletions"]),
+        "revisions_per_100_chars": 100.0 * c["deletions"] / denom,
+        "pauses_2s": int(c["pauses_2s"]), "active_minutes": active_minutes,
+        "chars_per_minute": (c["typed_chars"] / active_minutes) if active_minutes > 0 else None,
+    }
+
+
+#: verdict -> mode-group -> (headline, level). Fixed lookup, not a model. Never says
+#: "AI-generated" or "cheating".
+_REVIEW_TABLE: dict[str, dict[str, tuple[str, str]]] = {
+    "MACHINE": {
+        "typed_live": ("AI-like text, but typed here. It may have been retyped from an AI tool. Review.", "review"),
+        "pasted": ("AI-like text, pasted in. Strong case for human review.", "review"),
+        "other": ("AI-like text. Review.", "review"),
+    },
+    "ABSTAIN": {
+        "typed_live": ("Written live in this session; the text alone is not conclusive.", "caution"),
+        "pasted": ("Pasted from another source; the text alone is not conclusive.", "caution"),
+        "other": ("The text alone is not conclusive.", "caution"),
+    },
+    "HUMAN": {
+        "typed_live": ("Human-like text, written live in this session.", "info"),
+        "pasted": ("Human-like text, pasted from another source.", "info"),
+        "other": ("Human-like text.", "info"),
+    },
+}
+
+
+def review_summary(verdict: str, process: dict[str, Any] | None) -> dict[str, str]:
+    """Headline line above the evidence panels: ``{"text": ..., "level": info|caution|review}``."""
+    mode = (process or {}).get("mode", "unknown")
+    group = mode if mode in ("typed_live", "pasted") else "other"
+    text, level = _REVIEW_TABLE[verdict][group]
+    return {"text": text, "level": level}
+
+
+def word_count(text: str) -> int:
+    return len((text or "").split())
+
+
 def analyse_text(text: str, language: str | None) -> dict[str, Any]:
     """Analyse a single text and return a decision-support payload.
 
