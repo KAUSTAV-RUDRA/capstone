@@ -38,6 +38,7 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 from src.calibration.abstention import AbstentionGate, Verdict  # noqa: F401  (Verdict re-exported)
 from src.calibration.conformal import ConformalCalibrator
+from src.data.clean_artifacts import clean_text
 from src.data.schema import LANGUAGE_BUCKETS
 from src.features.language_id import LanguageIdentifier
 from src.fusion.fuser import Fuser
@@ -284,6 +285,17 @@ def word_count(text: str) -> int:
     return len((text or "").split())
 
 
+def prepare_for_scoring(raw_text: str, bucket: str, normalise: bool = True) -> tuple[str, int]:
+    """Serving-side text prep identical to training: clean_text, then whitespace collapse.
+
+    Returns ``(text_to_score, chars_removed_by_cleaning)``.
+    """
+    cleaned, _ = clean_text(raw_text, bucket)
+    text = collapse_whitespace(cleaned) if normalise else cleaned
+    before = collapse_whitespace(raw_text) if normalise else raw_text
+    return text, max(len(before) - len(text), 0)
+
+
 def analyse_text(text: str, language: str | None) -> dict[str, Any]:
     """Analyse a single text and return a decision-support payload.
 
@@ -299,13 +311,16 @@ def analyse_text(text: str, language: str | None) -> dict[str, Any]:
         stylometric_score, curvature_score, semantic_score, explanation,
         model_version.
     """
-    text = text or ""
+    raw_text = text or ""
     if "normalise" not in _cache:
         _cache["normalise"] = load_config(MODELS_CONFIG_PATH).get("text_normalisation") == "whitespace"
-    if _cache["normalise"]:
-        text = collapse_whitespace(text)
+    text = collapse_whitespace(raw_text) if _cache["normalise"] else raw_text
     detected = _get_language_identifier().identify(text)
     bucket = _resolve_language(text, language)
+    # Match serving to training: the corpus went through clean_text (preambles, markdown headers
+    # and emphasis, cm informal clean-up) BEFORE the whitespace collapse. clean_text's header
+    # rule is line-anchored, so it runs on the newline-preserving input, then we collapse.
+    text, chars_cleaned = prepare_for_scoring(raw_text, bucket, _cache["normalise"])
 
     extractor = _get_stylometric_extractor()
     raw_features = extractor.raw_features([text], [bucket])
@@ -355,6 +370,7 @@ def analyse_text(text: str, language: str | None) -> dict[str, Any]:
             "alpha": alpha,
             "tau_machine": calibration["buckets"][bucket][ALPHA_KEYS[alpha]],
             "reason": reason,
+            "chars_cleaned": chars_cleaned,
             "human_median": calibration["buckets"][bucket]["human_median"],
             "head_contributions": contributions,
         },

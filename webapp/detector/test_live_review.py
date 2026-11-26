@@ -142,3 +142,35 @@ class LiveReviewFlowTests(TestCase):
         self.assertContains(resp, "Typed here: 100%")
         self.assertContains(resp, "6 pauses")
         self.assertContains(resp, "1.8 min")
+
+
+class PrepareForScoringTests(TestCase):
+    PLAIN = ("Photosynthesis lets plants turn light into chemical energy. Chlorophyll absorbs red and "
+             "blue light.\nThe energy drives the conversion of carbon dioxide and water into glucose.")
+    MARKDOWN = ("Sure! Here is a short explanation:\n\n### Photosynthesis\n\n**Photosynthesis** lets plants "
+                "turn light into chemical energy. Chlorophyll absorbs red and blue light.\n\n### Energy\n\n"
+                "The energy drives the conversion of carbon dioxide and water into glucose.")
+
+    def test_markdown_and_plain_give_same_text_and_features(self) -> None:
+        from src.features.stylometric import StylometricExtractor
+
+        md, removed = services.prepare_for_scoring(self.MARKDOWN, "en")
+        # Headings "Photosynthesis"/"Energy" are content words and stay; markup and preamble go.
+        self.assertNotIn("**", md)
+        self.assertNotIn("#", md)
+        self.assertFalse(md.lower().startswith("sure"))
+        self.assertGreater(removed, 0)
+        a = services.prepare_for_scoring(self.MARKDOWN.replace("### Photosynthesis\n\n", "")
+                                         .replace("### Energy\n\n", ""), "en")[0]
+        b = services.prepare_for_scoring(
+            "Photosynthesis lets plants turn light into chemical energy. Chlorophyll absorbs red and blue "
+            "light.\n\nThe energy drives the conversion of carbon dioxide and water into glucose.", "en")[0]
+        self.assertEqual(a, b)
+        ex = StylometricExtractor(config={}, syntax=False)
+        import numpy as np
+        np.testing.assert_allclose(ex.raw_features([a], ["en"]), ex.raw_features([b], ["en"]))
+
+    def test_plain_text_only_collapses_whitespace(self) -> None:
+        text, removed = services.prepare_for_scoring(self.PLAIN, "en")
+        self.assertEqual(text, " ".join(self.PLAIN.split()))
+        self.assertEqual(removed, 0)
