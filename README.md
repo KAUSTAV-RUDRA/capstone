@@ -112,6 +112,16 @@ depends on this rule. Other environment variables: `DJANGO_SECRET_KEY`, `DJANGO_
 
 ---
 
+## Live review
+
+The analyse page also records **how the text was entered** (counters only, never keystrokes or clipboard contents) and shows it next to the calibrated text verdict. It never changes the verdict and cannot on its own produce MACHINE. Texts under 40 words are refused (150+ recommended). Pasted text is cleaned the same way as the training text (preambles, markdown) before scoring.
+
+1. Ask a reviewer to **type** 60+ words about anything. Expect "Typed here ~100%" and the summary "written live in this session".
+2. Ask a reviewer to **paste a ChatGPT answer** of 100+ words. Expect "Pasted in 1 action", and usually MACHINE.
+3. Type 20 words. Expect the form to ask for at least 40 words.
+
+Measured on real ChatGPT text (HC3, GPT-3.5 era): `docs/results/T8_chatgpt_hc3.md` (`python -m experiments.exp15_chatgpt_hc3 --config configs/models_norm.yaml`).
+
 ## Reproducing the corpus and scores
 
 ```bash
